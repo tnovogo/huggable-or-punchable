@@ -46,7 +46,7 @@ function refill(){
 /* ---------- deck ---------- */
 function renderDeck(){
   const d = $('deck'); const [a, b] = S.queue;
-  $('bp').disabled = $('bh').disabled = !a;
+  $('bp').disabled = $('bh').disabled = $('bs').disabled = !a;
   $('bu').disabled = !S.hist.length;
   if (!S.ready){ d.innerHTML = '<div class="empty"><h2>Loading the lineup…</h2></div>'; return; }
   if (!a){
@@ -58,23 +58,27 @@ function renderDeck(){
     return;
   }
   d.innerHTML = (b ? '<div class="card back"><div class="q">' + esc(S.items[b].t) + '</div></div>' : '') +
-    '<div class="card" id="top" tabindex="0" aria-label="' + esc(S.items[a].t) + '. Swipe right to hug, left to punch."><span class="stamp h">HUG</span><span class="stamp p">PUNCH</span><div class="q">' +
+    '<div class="card" id="top" tabindex="0" aria-label="' + esc(S.items[a].t) + '. Swipe right to hug, left to punch, up to skip."><span class="stamp h">HUG</span><span class="stamp p">PUNCH</span><span class="stamp s">SKIP</span><div class="q">' +
     esc(S.items[a].t) + '</div><div class="meta">' + S.queue.length + ' left to judge</div></div>';
   bindSwipe($('top'));
 }
 function bindSwipe(c){
-  let x0 = null, dx = 0;
-  const sh = c.querySelector('.stamp.h'), sp = c.querySelector('.stamp.p');
-  c.addEventListener('pointerdown', e => { x0 = e.clientX; dx = 0; c.setPointerCapture(e.pointerId); c.classList.remove('snap'); });
+  let x0 = null, y0 = 0, dx = 0, dy = 0;
+  const sh = c.querySelector('.stamp.h'), sp = c.querySelector('.stamp.p'), ss = c.querySelector('.stamp.s');
+  c.addEventListener('pointerdown', e => { x0 = e.clientX; y0 = e.clientY; dx = dy = 0; c.setPointerCapture(e.pointerId); c.classList.remove('snap'); });
   c.addEventListener('pointermove', e => {
-    if (x0 === null) return; dx = e.clientX - x0;
-    c.style.transform = 'translateX(' + dx + 'px) rotate(' + (dx/18) + 'deg)';
-    sh.style.opacity = Math.max(0, Math.min(1, dx/90)); sp.style.opacity = Math.max(0, Math.min(1, -dx/90));
+    if (x0 === null) return; dx = e.clientX - x0; dy = Math.min(0, e.clientY - y0);
+    const up = -dy > Math.abs(dx);
+    c.style.transform = 'translate(' + dx + 'px,' + dy + 'px) rotate(' + (dx/18) + 'deg)';
+    sh.style.opacity = up ? 0 : Math.max(0, Math.min(1, dx/90));
+    sp.style.opacity = up ? 0 : Math.max(0, Math.min(1, -dx/90));
+    ss.style.opacity = up ? Math.max(0, Math.min(1, -dy/90)) : 0;
   });
   const end = () => {
     if (x0 === null) return; x0 = null;
-    if (Math.abs(dx) > 90) vote(dx > 0 ? 'h' : 'p');
-    else { c.classList.add('snap'); c.style.transform = ''; sh.style.opacity = sp.style.opacity = 0; }
+    if (-dy > 90 && -dy > Math.abs(dx)) skip();
+    else if (Math.abs(dx) > 90) vote(dx > 0 ? 'h' : 'p');
+    else { c.classList.add('snap'); c.style.transform = ''; sh.style.opacity = sp.style.opacity = ss.style.opacity = 0; }
   };
   c.addEventListener('pointerup', end); c.addEventListener('pointercancel', end);
 }
@@ -117,10 +121,25 @@ function showRes(id, v){
     (t.n < 2 ? 'You’re the first to judge this one.' : pc + '% of ' + t.n + ' voters agree.') +
     '<div class="split" aria-hidden="true"><i style="width:' + hp + '%;background:var(--hug)"></i><i style="width:' + (100-hp) + '%;background:var(--punch)"></i></div>';
 }
-$('bh').onclick = () => vote('h'); $('bp').onclick = () => vote('p'); $('bu').onclick = undo;
+function skip(){
+  const id = S.queue[0]; if (!id || busy) return;
+  const c = $('top');
+  if (S.queue.length === 1){
+    $('res').textContent = 'That’s the last one left. Hug it or punch it.';
+    if (c){ c.classList.add('snap'); c.style.transform = ''; for (const st of c.querySelectorAll('.stamp')) st.style.opacity = 0; }
+    return;
+  }
+  busy = true;
+  if (c){ c.classList.add('fly'); c.style.transform = 'translateY(' + (-innerHeight) + 'px)'; c.style.opacity = 0; c.querySelector('.stamp.s').style.opacity = 1; }
+  S.queue.push(S.queue.shift());
+  $('res').textContent = 'Skipped. It’ll come back around later.';
+  setTimeout(() => { busy = false; renderDeck(); }, c ? 260 : 0);
+}
+$('bh').onclick = () => vote('h'); $('bp').onclick = () => vote('p'); $('bu').onclick = undo; $('bs').onclick = skip;
 addEventListener('keydown', e => {
   if ($('play').hidden || e.target.tagName === 'INPUT') return;
   if (e.key === 'ArrowRight') vote('h'); else if (e.key === 'ArrowLeft') vote('p');
+  else if (e.key === 'ArrowUp' || e.key === 'ArrowDown'){ e.preventDefault(); skip(); }
   else if ((e.metaKey || e.ctrlKey) && e.key === 'z') undo();
 });
 
